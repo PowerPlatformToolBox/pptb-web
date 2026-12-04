@@ -237,27 +237,19 @@ SUPABASE_URL=your-project-url.supabase.co
 SUPABASE_ANON_KEY=your-anon-key
 ```
 
-#### GitHub Personal Access Token (Optional but Recommended)
+#### GitHub Actions token
 
-To enable GitHub Sponsors data, trigger GitHub Actions workflows, and increase API rate limits, add a GitHub Personal Access Token:
+Tool updates and intake conversions require a GitHub token in the server environment:
 
 ```bash
 GH_PAT_TOKEN=your-github-token
 ```
 
-**How to create a GitHub Personal Access Token:**
+Create a [fine-grained personal access token](https://github.com/settings/personal-access-tokens) for an account with access to `PowerPlatformToolBox/tool-management`. Select that repository and grant **Actions: Read and write** repository permission. The token must be approved by the organization if its policy requires approval. Alternatively, a classic token needs the `repo` scope and any required organization SSO authorization.
 
-1. Go to [GitHub Settings → Tokens](https://github.com/settings/tokens)
-2. Click "Generate new token" → "Generate new token (classic)"
-3. Give your token a descriptive name (e.g., "PPTB Web - API Access")
-4. Select the following scopes:
-    - `public_repo` - For public repositories and basic API access
-    - `read:org` - To read organization sponsorship data
-    - `workflow` - To trigger GitHub Actions workflows
-5. Click "Generate token" and copy the token
-6. Add it to your `.env.local` file
+Set `GH_PAT_TOKEN` for the environment running the app. For local development, add it to `.env.local` and restart the server. On Vercel, update the variable for the appropriate environment and redeploy. A GitHub `401 Bad credentials` response means the supplied token was rejected; check for an expired, revoked, incorrect, or malformed value and replace it as needed. Do not share or commit the token.
 
-**Note:** Never commit your `.env.local` file to version control. Use `.env.example` as a template.
+GitHub Sponsors uses a separate `GH_CLASSIC_TOKEN` with permission to view the organization's sponsorships. It is not used to dispatch tool workflows.
 
 Client components now initialize Supabase via a lightweight hook `useSupabase()` that fetches configuration from an internal API route (`/api/supabase-config`). This prevents accidental exposure of additional server-only environment variables while still allowing the (safe) anon key to be used in the browser.
 
