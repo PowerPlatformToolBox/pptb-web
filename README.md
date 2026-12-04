@@ -117,10 +117,10 @@ vercel
 
 Tool submission, update and verification events can be posted to the PPTB Agent Discord bot. Set both variables in the deployment environment (for example, Vercel → Project Settings → Environment Variables):
 
-| Variable                | Description                                                                                        |
-| ----------------------- | -------------------------------------------------------------------------------------------------- |
-| `DISCORD_EVENTS_URL`    | The bot's signed event endpoint.                                                                   |
-| `DISCORD_EVENTS_SECRET` | Shared secret for request signing. It must match the secret configured on the bot.                 |
+| Variable                | Description                                                                        |
+| ----------------------- | ---------------------------------------------------------------------------------- |
+| `DISCORD_EVENTS_URL`    | The bot's signed event endpoint.                                                   |
+| `DISCORD_EVENTS_SECRET` | Shared secret for request signing. It must match the secret configured on the bot. |
 
 If either variable is missing, notifications are skipped. Each request is a JSON body `{ type, id, occurredAt, data }` with the headers `X-PPTB-Timestamp` (Unix seconds) and `X-PPTB-Signature` (`sha256=` + hex HMAC-SHA256 of `${timestamp}.${body}`). Notifications are sent after the response with Next.js `after()`, use a 5 second timeout, and never affect the API response. Failures are logged with `console.error`. `NEXT_PUBLIC_SITE_URL` is used to build tool and admin review links.
 
@@ -251,9 +251,9 @@ GH_PAT_TOKEN=your-github-token
 2. Click "Generate new token" → "Generate new token (classic)"
 3. Give your token a descriptive name (e.g., "PPTB Web - API Access")
 4. Select the following scopes:
-   - `public_repo` - For public repositories and basic API access
-   - `read:org` - To read organization sponsorship data
-   - `workflow` - To trigger GitHub Actions workflows
+    - `public_repo` - For public repositories and basic API access
+    - `read:org` - To read organization sponsorship data
+    - `workflow` - To trigger GitHub Actions workflows
 5. Click "Generate token" and copy the token
 6. Add it to your `.env.local` file
 
@@ -284,10 +284,7 @@ See [SUPABASE_SETUP.md](./SUPABASE_SETUP.md) for detailed setup instructions.
 
 ## Future Enhancements
 
-- Add user profile management
 - Implement real-time analytics updates
-- Add tool search functionality
-- Create admin panel for tool management
 - Add blog or news section
 - Create video tutorials section
 - Add community showcase
