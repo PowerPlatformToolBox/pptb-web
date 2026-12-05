@@ -1,13 +1,13 @@
 ---
 title: "Insider"
-date: "2026-11-21"
+date: "2026-12-05"
 description: "Rolling release notes for Insider (dev) builds — all _-dev._ versions map here."
 heroImage: "/images/updates/Insider.png"
 ---
 
 ## Highlights
 
-- docs: update README with development server instructions and Electron rebuild steps; update pnpm workspace for electron dependency management (#784)
+- chore(validate): move @pptb/validate to tar 8 and bump to 1.0.7 (#796)
 
 ## Fixes
 
@@ -15,15 +15,15 @@ heroImage: "/images/updates/Insider.png"
 
 ## Developer & Build
 
-- Version: 1.2.9-dev.20261121
+- Version: 1.2.9-dev.20261205
 - Branch: dev
 - Commits: 1 in the last 24 hours
-- Build Date: 44865727608
+- Build Date: 47480541329
 
 ## Notes
 
 - This is an automated Insider build for testing; it may contain bugs, instability, incomplete features, or breaking changes and is not recommended for production use.
-- This page currently reflects Insider build `v1.2.9-dev.20261121` (and newer).
+- This page currently reflects Insider build `v1.2.9-dev.20261205` (and newer).
 
 ## Getting an Insider build
 
