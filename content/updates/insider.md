@@ -1,13 +1,13 @@
 ---
 title: "Insider"
-date: "2026-12-06"
+date: "2026-12-07"
 description: "Rolling release notes for Insider (dev) builds — all _-dev._ versions map here."
 heroImage: "/images/updates/Insider.png"
 ---
 
 ## Highlights
 
-- chore: add overrides for vite dependency to use esbuild version 0.28.2
+- chore(deps): combine Snyk upgrades (#798, #799)
 
 ## Fixes
 
@@ -15,15 +15,15 @@ heroImage: "/images/updates/Insider.png"
 
 ## Developer & Build
 
-- Version: 1.2.9-dev.20261206
+- Version: 1.2.9-dev.20261207
 - Branch: dev
 - Commits: 1 in the last 24 hours
-- Build Date: 47607916308
+- Build Date: 47751437523
 
 ## Notes
 
 - This is an automated Insider build for testing; it may contain bugs, instability, incomplete features, or breaking changes and is not recommended for production use.
-- This page currently reflects Insider build `v1.2.9-dev.20261206` (and newer).
+- This page currently reflects Insider build `v1.2.9-dev.20261207` (and newer).
 
 ## Getting an Insider build
 
