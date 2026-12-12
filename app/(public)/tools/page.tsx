@@ -2,7 +2,8 @@
 
 import { Container } from "@/components/Container";
 import { VerifiedCheckmark } from "@/components/VerifiedCheckmark";
-import { FunnelIcon, MagnifyingGlassIcon } from "@heroicons/react/24/outline";
+import { Combobox, ComboboxButton, ComboboxInput, ComboboxOption, ComboboxOptions } from "@headlessui/react";
+import { CheckIcon, ChevronDownIcon, FunnelIcon, MagnifyingGlassIcon, XMarkIcon } from "@heroicons/react/24/outline";
 import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useState, useSyncExternalStore } from "react";
@@ -59,8 +60,10 @@ export default function ToolsPage() {
     const [loading, setLoading] = useState(true);
     const [loadError, setLoadError] = useState(false);
     const [filtersOpen, setFiltersOpen] = useState(false);
+    const [contributorQuery, setContributorQuery] = useState("");
     const filterParams = new URLSearchParams(useSyncExternalStore(subscribeToFilters, getFilterQuery, getServerFilterQuery));
     const selectedCategory = filterParams.get("category") || "All";
+    const selectedContributors = Array.from(new Set(filterParams.getAll("contributor").filter(Boolean)));
     const searchQuery = filterParams.get("q") || "";
     const mcpOnly = filterParams.get("mcp") === "true";
     const verifiedOnly = filterParams.get("verified") === "true";
@@ -70,10 +73,13 @@ export default function ToolsPage() {
     const sortBy = filterParams.get("sort") || (selectedView === "popular" ? "downloads" : "featured");
     const requestedPage = Math.max(1, Number.parseInt(filterParams.get("page") || "1", 10) || 1);
 
-    function updateQueryParams(updates: Record<string, string | null>, resetPage = true) {
+    function updateQueryParams(updates: Record<string, string | string[] | null>, resetPage = true) {
         const url = new URL(window.location.href);
         for (const [key, value] of Object.entries(updates)) {
-            if (value) url.searchParams.set(key, value);
+            if (Array.isArray(value)) {
+                url.searchParams.delete(key);
+                value.forEach((item) => url.searchParams.append(key, item));
+            } else if (value) url.searchParams.set(key, value);
             else url.searchParams.delete(key);
         }
         if (resetPage && !("page" in updates)) url.searchParams.delete("page");
@@ -84,6 +90,7 @@ export default function ToolsPage() {
     function clearFilters() {
         updateQueryParams({
             category: null,
+            contributor: null,
             q: null,
             mcp: null,
             verified: null,
@@ -155,6 +162,8 @@ export default function ToolsPage() {
     }, []);
 
     const categories = ["All", ...Array.from(new Set(tools.flatMap((tool) => tool.categories))).filter(Boolean).sort((a, b) => a.localeCompare(b))];
+    const contributors = Array.from(new Set(tools.flatMap((tool) => tool.contributors))).filter(Boolean).sort((a, b) => a.localeCompare(b));
+    const matchingContributors = contributors.filter((contributor) => contributor.toLocaleLowerCase().includes(contributorQuery.trim().toLocaleLowerCase()));
     const normalizedQuery = searchQuery.trim().toLocaleLowerCase();
     const filteredTools = tools
         .filter((tool) => {
@@ -170,6 +179,7 @@ export default function ToolsPage() {
 
             return (
                 matchesCategory &&
+                (selectedContributors.length === 0 || selectedContributors.some((contributor) => tool.contributors.includes(contributor))) &&
                 matchesSearch &&
                 matchesView &&
                 (!mcpOnly || tool.mcp_enabled) &&
@@ -194,6 +204,7 @@ export default function ToolsPage() {
     const hasFilters =
         searchQuery !== "" ||
         selectedCategory !== "All" ||
+        selectedContributors.length > 0 ||
         mcpOnly ||
         verifiedOnly ||
         powerPlatformOnly ||
@@ -280,6 +291,59 @@ export default function ToolsPage() {
                                 </button>
                             ))}
                         </nav>
+
+                        <div className="relative mb-3 w-full sm:max-w-xs">
+                            <Combobox
+                                multiple
+                                value={selectedContributors}
+                                onChange={(value) => {
+                                    updateQueryParams({ contributor: value });
+                                    setContributorQuery("");
+                                }}
+                                onClose={() => setContributorQuery("")}
+                            >
+                                <div className="relative">
+                                    <ComboboxInput
+                                        aria-label="Filter by contributor"
+                                        placeholder={selectedContributors.length ? "Search contributors" : "All contributors"}
+                                        value={contributorQuery}
+                                        onChange={(event) => setContributorQuery(event.target.value)}
+                                        className="h-10 w-full rounded-md border border-slate-300 bg-white pl-3 pr-10 text-sm text-slate-700 placeholder:text-slate-700 focus:border-blue-600 focus:outline-none focus:ring-1 focus:ring-blue-600"
+                                    />
+                                    <ComboboxButton className="absolute inset-y-0 right-0 flex items-center px-3" aria-label="Show contributors">
+                                        <ChevronDownIcon className="h-4 w-4 text-slate-500" aria-hidden="true" />
+                                    </ComboboxButton>
+                                </div>
+                                <ComboboxOptions className="absolute z-10 mt-1 max-h-60 w-full overflow-auto rounded-md border border-slate-200 bg-white py-1 text-sm shadow-lg focus:outline-none">
+                                    {matchingContributors.map((contributor) => (
+                                        <ComboboxOption key={contributor} value={contributor} className="group flex cursor-pointer items-center justify-between gap-2 px-3 py-2 text-slate-700 data-focus:bg-blue-50 data-focus:text-blue-800">
+                                            {contributor}
+                                            <CheckIcon className="hidden h-4 w-4 shrink-0 group-data-selected:block" aria-hidden="true" />
+                                        </ComboboxOption>
+                                    ))}
+                                    {matchingContributors.length === 0 && <div className="px-3 py-2 text-slate-500">No contributors found</div>}
+                                </ComboboxOptions>
+                            </Combobox>
+                            {selectedContributors.length > 0 && (
+                                <div className="mt-2 flex flex-wrap items-center gap-2" aria-label="Selected contributors">
+                                    {selectedContributors.map((contributor) => (
+                                        <button
+                                            key={contributor}
+                                            type="button"
+                                            onClick={() => updateQueryParams({ contributor: selectedContributors.filter((name) => name !== contributor) })}
+                                            aria-label={`Remove ${contributor}`}
+                                            className="inline-flex max-w-full items-center gap-1 rounded-full bg-blue-50 px-2 py-1 text-xs font-medium text-blue-800 hover:bg-blue-100"
+                                        >
+                                            <span className="truncate">{contributor}</span>
+                                            <XMarkIcon className="h-3 w-3 shrink-0" aria-hidden="true" />
+                                        </button>
+                                    ))}
+                                    <button type="button" onClick={() => updateQueryParams({ contributor: null })} className="text-xs font-medium text-blue-700 hover:underline">
+                                        Clear contributors
+                                    </button>
+                                </div>
+                            )}
+                        </div>
 
                         {filtersOpen && (
                             <div id="advanced-tool-filters" className="flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-slate-200 py-3 text-sm text-slate-700">
