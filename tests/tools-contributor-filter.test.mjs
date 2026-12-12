@@ -13,7 +13,7 @@ const combobox = Object.fromEntries(["Combobox", "ComboboxButton", "ComboboxInpu
 const tools = [
     { id: "1", name: "Alpha", description: "", icon: "📦", categories: ["Data"], contributors: ["Zoe", "Alice"], downloads: 2, rating: 1, mcp_enabled: true },
     { id: "2", name: "Beta", description: "", icon: "📦", categories: ["Data"], contributors: ["Alice"], downloads: 5, rating: 2 },
-    { id: "3", name: "Gamma", description: "", icon: "📦", categories: ["Other"], contributors: ["Bob"], downloads: 3, rating: 3, mcp_enabled: true },
+    { id: "3", name: "Gamma", description: "", icon: "📦", categories: ["Other"], contributors: ["Bob", "Team, Inc."], downloads: 3, rating: 3, mcp_enabled: true },
     { id: "4", name: "Delta", description: "", icon: "📦", categories: [], contributors: [], downloads: 0, rating: 0 },
 ];
 
@@ -61,23 +61,27 @@ const toolLinks = (tree) => findAll(tree, (node) => typeof node.props?.href === 
 test("contributor choices are distinct, alphabetical, and searchable", () => {
     const ui = mount();
     let tree = ui.tree();
-    assert.deepEqual(options(tree), ["", "Alice", "Bob", "Zoe"]);
+    assert.deepEqual(options(tree), ["Alice", "Bob", "Team, Inc.", "Zoe"]);
+    assert.equal(findAll(tree, (node) => node.type === combobox.ComboboxInput)[0].props.value, "");
     findAll(tree, (node) => node.type === combobox.ComboboxInput)[0].props.onChange({ target: { value: " AL " } });
     tree = ui.tree();
-    assert.deepEqual(options(tree), ["", "Alice"]);
+    assert.deepEqual(options(tree), ["Alice"]);
     findAll(tree, (node) => node.type === combobox.Combobox)[0].props.onClose();
-    assert.deepEqual(options(ui.tree()), ["", "Alice", "Bob", "Zoe"]);
+    assert.deepEqual(options(ui.tree()), ["Alice", "Bob", "Team, Inc.", "Zoe"]);
 });
 
 test("contributor selection composes with existing filters, sorting, and independent clearing", () => {
     const ui = mount("?q=a&category=Data&mcp=true&sort=downloads&page=2");
     let tree = ui.tree();
-    findAll(tree, (node) => node.type === combobox.Combobox)[0].props.onChange("Alice");
+    findAll(tree, (node) => node.type === combobox.ComboboxInput)[0].props.onChange({ target: { value: "alice" } });
+    tree = ui.tree();
+    findAll(tree, (node) => node.type === combobox.Combobox)[0].props.onChange(["Alice"]);
     assert.equal(ui.location.searchParams.get("contributor"), "Alice");
     assert.equal(ui.location.searchParams.has("page"), false);
     tree = ui.tree();
+    assert.equal(findAll(tree, (node) => node.type === combobox.ComboboxInput)[0].props.value, "");
     assert.deepEqual(toolLinks(tree), ["/tools/1"]);
-    findAll(tree, (node) => node.type === combobox.Combobox)[0].props.onChange("");
+    findAll(tree, (node) => node.type === "button" && node.props.children === "Clear contributors")[0].props.onClick();
     assert.equal(ui.location.searchParams.has("contributor"), false);
     assert.equal(ui.location.searchParams.get("q"), "a");
     assert.equal(ui.location.searchParams.get("category"), "Data");
@@ -86,9 +90,32 @@ test("contributor selection composes with existing filters, sorting, and indepen
     assert.deepEqual(toolLinks(ui.tree()), ["/tools/1"]);
 });
 
+test("multiple contributors match any selection and can be removed independently", () => {
+    const ui = mount("?q=a&contributor=Alice");
+    let tree = ui.tree();
+    const selector = findAll(tree, (node) => node.type === combobox.Combobox)[0];
+    assert.equal(selector.props.multiple, true);
+    selector.props.onChange(["Alice", "Team, Inc."]);
+    assert.deepEqual(ui.location.searchParams.getAll("contributor"), ["Alice", "Team, Inc."]);
+    tree = ui.tree();
+    assert.equal(findAll(tree, (node) => node.type === combobox.ComboboxInput)[0].props.value, "");
+    assert.deepEqual(toolLinks(tree), ["/tools/1", "/tools/2", "/tools/3"]);
+    findAll(tree, (node) => node.type === "button" && node.props["aria-label"] === "Remove Alice")[0].props.onClick();
+    assert.deepEqual(ui.location.searchParams.getAll("contributor"), ["Team, Inc."]);
+    assert.equal(ui.location.searchParams.get("q"), "a");
+    assert.deepEqual(toolLinks(ui.tree()), ["/tools/3"]);
+    findAll(ui.tree(), (node) => node.type === "button" && node.props["aria-label"] === "Remove Team, Inc.")[0].props.onClick();
+    assert.equal(ui.location.searchParams.has("contributor"), false);
+    assert.equal(toolLinks(ui.tree()).length, 4);
+});
+
 test("shared contributor links, empty results, and clear all filters work", () => {
     const ui = mount("?contributor=Alice&sort=downloads");
     assert.deepEqual(toolLinks(ui.tree()), ["/tools/2", "/tools/1"]);
+    ui.location.search = "?contributor=Bob&contributor=Alice&sort=downloads";
+    assert.deepEqual(toolLinks(ui.tree()), ["/tools/2", "/tools/3", "/tools/1"]);
+    ui.location.search = "?contributor=Alice&contributor=Alice";
+    assert.equal(findAll(ui.tree(), (node) => node.type === "button" && node.props["aria-label"] === "Remove Alice").length, 1);
     ui.location.search = "?contributor=Bob&category=Data";
     const tree = ui.tree();
     assert.deepEqual(toolLinks(tree), []);
