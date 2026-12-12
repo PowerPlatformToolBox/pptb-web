@@ -1,13 +1,14 @@
 ---
 title: "Insider"
-date: "2026-11-11"
+date: "2026-12-12"
 description: "Rolling release notes for Insider (dev) builds — all _-dev._ versions map here."
 heroImage: "/images/updates/Insider.png"
 ---
 
 ## Highlights
 
-- Improved MCP invocation details with status handling and UI updates.
+- chore(deps): raise @azure/msal-node to ^7.2.4
+- chore(deps): combine Snyk upgrades (#801, #802)
 
 ## Fixes
 
@@ -15,15 +16,15 @@ heroImage: "/images/updates/Insider.png"
 
 ## Developer & Build
 
-- Version: 1.2.8-dev.20261111
+- Version: 1.2.9-dev.20261212
 - Branch: dev
-- Commits: 3 in the last 24 hours
-- Build Date: 42953458657
+- Commits: 2 in the last 24 hours
+- Build Date: 48974636341
 
 ## Notes
 
 - This is an automated Insider build for testing; it may contain bugs, instability, incomplete features, or breaking changes and is not recommended for production use.
-- This page currently reflects Insider build `v1.2.8-dev.20261111` (and newer).
+- This page currently reflects Insider build `v1.2.9-dev.20261212` (and newer).
 
 ## Getting an Insider build
 
