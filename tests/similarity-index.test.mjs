@@ -25,7 +25,7 @@ function setup({ rows = [], matches = [candidate], pendingError, matchError, sav
         calls.push({ name, args });
         if (name === "get_pending_similarity_documents") return { data: rows, error: pendingError };
         if (name === "save_similarity_embedding") return { data: saved, error: saveError };
-        if (name === "match_similar_tools") return { data: matches, error: matchError };
+        if (name === "match_similar_tools") return { data: matches, error: typeof matchError === "function" ? matchError() : matchError };
         throw new Error(`Unexpected RPC: ${name}`);
     } };
     vm.runInNewContext(source, {
@@ -101,6 +101,19 @@ test("missing and stale indexes are distinct from a successful empty search", as
     await assert.rejects(ctx.client.retrieveSimilarTools(ctx.supabase, document, 5), { code: "index_incomplete" });
     const empty = setup({ matches: [] });
     assert.equal((await empty.client.retrieveSimilarTools(empty.supabase, document, 5)).length, 0);
+});
+
+test("retrieval repairs one bounded batch of stale catalog entries before retrying", async () => {
+    let queries = 0;
+    const ctx = setup({
+        rows: [row("a")],
+        matchError: () => ++queries === 1 ? { code: "P0001", message: "similarity_index_incomplete" } : null,
+    });
+    const result = await ctx.client.retrieveSimilarTools(ctx.supabase, document, 5);
+    assert.equal(result[0].id, "a");
+    assert.equal(queries, 2);
+    assert.equal(ctx.calls.filter((call) => call.name === "save_similarity_embedding").length, 1);
+    assert.equal(ctx.embeddings(), 2);
 });
 
 for (const matches of [null, [{ id: "a" }], Array(6).fill(candidate)]) {

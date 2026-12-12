@@ -65,12 +65,17 @@ export async function retrieveSimilarTools(supabase: SupabaseClient, document: S
     if (!Number.isInteger(limit) || limit < 1 || limit > 5) throw new SimilarityServiceError("invalid_response");
     const embeddingKey = getSimilarityEmbeddingKey();
     const embedding = await embedSimilarityDocument(document);
-    const { data, error } = await supabase.rpc("match_similar_tools", {
+    const args = {
         p_embedding: embedding,
         p_embedding_key: embeddingKey,
         p_exclude_package: document.packageName.trim().toLowerCase(),
         p_limit: limit,
-    });
+    };
+    let { data, error } = await supabase.rpc("match_similar_tools", args);
+    if (error?.code === "P0001" && error.message === "similarity_index_incomplete") {
+        await indexPublishedTools(supabase);
+        ({ data, error } = await supabase.rpc("match_similar_tools", args));
+    }
     if (error) throw new SimilarityServiceError(error.code === "P0001" && error.message === "similarity_index_incomplete" ? "index_incomplete" : "unavailable");
     const candidates: unknown = data;
     if (!Array.isArray(candidates) || candidates.length > limit || !candidates.every(isSimilarityCandidate)) {

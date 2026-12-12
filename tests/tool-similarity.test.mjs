@@ -11,14 +11,14 @@ const compiled = ts.transpileModule(source, {
 const exports = {};
 const logs = [];
 vm.runInNewContext(compiled, { exports, console: { error: (...args) => logs.push(args) } });
-const { checkToolSimilarity, evaluateSimilaritySubmission, buildSimilarityText, SimilarityServiceError } = exports;
+const { checkToolSimilarity, evaluateSimilaritySubmission, buildSimilarityText, parseSimilarityOverrideThreshold, SimilarityServiceError } = exports;
 const document = { packageName: "new-tool", name: "New tool", description: "Manage Dataverse records", categories: ["Data"] };
 const candidate = (id) => ({ ...document, id, packageName: `tool-${id}` });
-const check = (probability, overrides = {}) => checkToolSimilarity(document, {
+const check = (probability, overrides = {}, threshold = 0.9) => checkToolSimilarity(document, {
     retrieve: async () => [candidate("a")],
     decide: async () => probability,
     ...overrides,
-});
+}, threshold);
 
 for (const [probability, requiresOverride] of [[0, false], [0.899999, false], [0.9, true], [1, true]]) {
     test(`probability ${probability} requires override: ${requiresOverride}`, async () => {
@@ -29,8 +29,26 @@ for (const [probability, requiresOverride] of [[0, false], [0.899999, false], [0
         assert.equal(result.failures.length, 0);
         assert.ok(Number.isFinite(Date.parse(result.checkedAt)));
         assert.equal(result.policyVersion, "1");
+        assert.equal(result.overrideThreshold, 0.9);
     });
 }
+
+test("configured threshold is inclusive and recorded with the check", async () => {
+    assert.equal((await check(0.799999, {}, 0.8)).requiresOverride, false);
+    const result = await check(0.8, {}, 0.8);
+    assert.equal(result.requiresOverride, true);
+    assert.equal(result.overrideThreshold, 0.8);
+});
+
+test("threshold configuration defaults to 0.9 and rejects invalid values", () => {
+    assert.equal(parseSimilarityOverrideThreshold(undefined), 0.9);
+    for (const [value, expected] of [["0", 0], ["1", 1], [" 0.85 ", 0.85], [".9", 0.9]]) {
+        assert.equal(parseSimilarityOverrideThreshold(value), expected);
+    }
+    for (const value of ["", " ", "90", "-0.1", "1.01", "NaN", "Infinity", "0x1", "0.9%"]) {
+        assert.equal(parseSimilarityOverrideThreshold(value), null);
+    }
+});
 
 test("retrieval failure allows manual review, not a successful no-match result", async () => {
     const result = await check(0, { retrieve: async () => { throw new SimilarityServiceError("timeout"); } });

@@ -69,7 +69,7 @@ export async function embedSimilarityDocument(document: SimilarityDocument): Pro
 
 export async function decideToolSimilarity(document: SimilarityDocument, candidate: SimilarityCandidate): Promise<number> {
     const payload = await post("/providers/microsoft/v1/systemone", {
-        model: process.env.AZURE_DECISION_DEPLOYMENT || "Microsoft-Decision-1",
+        model: process.env.AZURE_DECISION_DEPLOYMENT || "Decision-1",
         state: {
             submittedTool: JSON.parse(buildSimilarityText(document)),
             existingTool: JSON.parse(buildSimilarityText(candidate)),

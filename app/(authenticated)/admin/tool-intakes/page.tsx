@@ -7,6 +7,7 @@ import { Container } from "@/components/Container";
 import { PackageIconPreview } from "@/components/PackageIconPreview";
 import { FadeIn, SlideIn } from "@/components/animations";
 import type { Features } from "@/lib/tool-validation";
+import type { SimilarityCheck } from "@/lib/tool-similarity";
 import { useSupabase } from "@/lib/useSupabase";
 
 interface Contributor {
@@ -48,6 +49,8 @@ interface ToolIntake {
     submitted_by: string | null;
     status: string;
     validation_warnings: string[] | null;
+    similarity_check: SimilarityCheck | null;
+    similarity_override_reason: string | null;
     reviewer_notes: string | null;
     reviewed_by: string | null;
     reviewed_at: string | null;
@@ -70,6 +73,36 @@ export default function AdminToolIntakesPage() {
     const [actionLoading, setActionLoading] = useState(false);
     const [isAdmin, setIsAdmin] = useState(false);
     const [authToken, setAuthToken] = useState<string>("");
+    const [indexing, setIndexing] = useState(false);
+    const [indexMessage, setIndexMessage] = useState("");
+
+    async function refreshSimilarityIndex() {
+        if (!authToken || indexing) return;
+        setIndexing(true);
+        setIndexMessage("Refreshing similarity index...");
+        let indexed = 0;
+        try {
+            for (let batch = 0; batch < 100; batch++) {
+                const response = await fetch("/api/admin/similarity-index", {
+                    method: "POST",
+                    headers: { Authorization: `Bearer ${authToken}` },
+                });
+                const result = await response.json();
+                if (!response.ok) throw new Error(result.error || "Index refresh failed");
+                indexed += result.indexed;
+                setIndexMessage(`Indexed ${indexed} tools...`);
+                if (!result.hasMore) {
+                    setIndexMessage(`Similarity index is current; indexed ${indexed} tools.`);
+                    return;
+                }
+            }
+            setIndexMessage(`Indexed ${indexed} tools. Run refresh again to continue.`);
+        } catch (error) {
+            setIndexMessage(error instanceof Error ? error.message : "Index refresh failed");
+        } finally {
+            setIndexing(false);
+        }
+    }
 
     const refreshIntakes = async (token: string) => {
         try {
@@ -286,6 +319,12 @@ export default function AdminToolIntakesPage() {
 
                         {/* Filter Tabs */}
                         <SlideIn direction="up" delay={0.3}>
+                            <div className="mb-4">
+                                <button type="button" onClick={refreshSimilarityIndex} disabled={indexing || !authToken} className="text-sm font-medium text-blue-700 underline disabled:opacity-50">
+                                    {indexing ? "Refreshing similarity index..." : "Refresh similarity index"}
+                                </button>
+                                {indexMessage && <p role="status" className="mt-1 text-sm text-slate-600">{indexMessage}</p>}
+                            </div>
                             <div className="mb-6 flex flex-wrap gap-2">
                                 {(["all", "pending_review", "approved", "rejected", "needs_changes"] as StatusFilter[]).map((status) => (
                                     <button
@@ -326,6 +365,31 @@ export default function AdminToolIntakesPage() {
                                                         <span className={`px-2 py-1 text-xs font-medium rounded-full ${getStatusBadge(intake.status)}`}>{intake.status.replace(/_/g, " ")}</span>
                                                     </div>
                                                     <p className="text-sm text-slate-600 mb-2">{intake.description}</p>
+                                                    {intake.similarity_check?.status === "incomplete" && (
+                                                        <div role="alert" className="my-2 rounded border border-amber-400 bg-amber-50 p-3 text-sm text-amber-900">
+                                                            <strong>Similarity check incomplete — manual review required.</strong>
+                                                            <p>{intake.similarity_check.failures.map((failure) => `${failure.stage}: ${failure.code}`).join(", ")}</p>
+                                                        </div>
+                                                    )}
+                                                    {intake.similarity_override_reason && (
+                                                        <div className="my-2 rounded border border-amber-400 bg-amber-50 p-3 text-sm text-amber-900">
+                                                            <strong>Similarity override submitted</strong>
+                                                            <p className="whitespace-pre-wrap">{intake.similarity_override_reason}</p>
+                                                        </div>
+                                                    )}
+                                                    {intake.similarity_check && intake.similarity_check.matches.length > 0 && (
+                                                        <div className="my-2 text-sm">
+                                                            <strong>Similarity matches:</strong>
+                                                            <ul className="list-inside list-disc">
+                                                                {intake.similarity_check.matches.map((match) => (
+                                                                    <li key={match.id}>
+                                                                        <Link href={`/tools/${encodeURIComponent(match.id)}`} className="text-blue-700 underline">{match.name}</Link>
+                                                                        {" — "}{(match.probability * 100).toFixed(1)}% model-estimated duplicate probability
+                                                                    </li>
+                                                                ))}
+                                                            </ul>
+                                                        </div>
+                                                    )}
                                                     {intake.tool_idea && (
                                                         <div className="mb-3 border-l-2 border-blue-500 bg-blue-50 px-3 py-2 text-sm">
                                                             <strong className="text-blue-900">Community idea:</strong> <span className="text-blue-800">{intake.tool_idea.title}</span>

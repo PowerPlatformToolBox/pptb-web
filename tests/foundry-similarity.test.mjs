@@ -41,7 +41,7 @@ test("Decision-1 reads the actual noul response shape and default deployment nam
     assert.equal(await client.decideToolSimilarity(document, { ...document, id: "tool-id" }), 0.9997694932782918);
     const request = requests[0];
     assert.equal(request.url, "https://fndry-pptb.services.ai.azure.com/providers/microsoft/v1/systemone");
-    assert.equal(request.body.model, "Microsoft-Decision-1");
+    assert.equal(request.body.model, "Decision-1");
     assert.equal(request.body.questions.duplicates.type, "noul");
     assert.equal(request.body.state.submittedTool.description, document.description);
     assert.equal(request.options.headers["api-key"], "test-key");

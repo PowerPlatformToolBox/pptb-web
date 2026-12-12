@@ -1,11 +1,14 @@
 import { getDiscordActor, getSiteUrl, notifyDiscordAfterResponse, toDiscordTool } from "@/lib/discord-notify";
 import { sendEmail } from "@/lib/resend";
+import { createSimilarityServices } from "@/lib/similarity-index";
+import { buildSimilarityText, checkToolSimilarity, evaluateSimilaritySubmission, isSimilarityMatch, parseSimilarityOverrideThreshold, SIMILARITY_CANDIDATE_LIMIT } from "@/lib/tool-similarity";
 import { fetchNpmPackageInfo, ToolPackageJson } from "@/lib/tool-validation";
 import { extractVersionInfo } from "@/lib/version-extraction";
 import { validatePackageJson } from "@pptb/validate";
 import { validatePackageStructure } from "@pptb/validate/npm";
 import { createClient, User } from "@supabase/supabase-js";
 import { NextRequest, NextResponse } from "next/server";
+import { createHash } from "node:crypto";
 
 // Create Supabase client with service role for server-side operations
 function getSupabaseClient() {
@@ -26,7 +29,11 @@ interface SubmitToolRequest {
     toolIdeaId?: string | null;
     linkedinProfileUrl?: string;
     discordHandle?: string;
+    similarityOverride?: boolean;
+    similarityOverrideReason?: string;
 }
+
+export const maxDuration = 60;
 
 const linkedInProfileRegex = /^https:\/\/(?:[a-z]{2,3}\.)?linkedin\.com\/in\/[A-Za-z0-9_%~-]+\/?(?:\?.*)?$/i;
 
@@ -120,6 +127,12 @@ export async function POST(request: NextRequest) {
         // Verify authorization and identify user
         const user = await getAuthenticatedUser(request, supabase);
         if (!user) return NextResponse.json({ error: "Unauthorized. Valid user token required." }, { status: 401 });
+
+        const overrideThreshold = parseSimilarityOverrideThreshold(process.env.SIMILARITY_OVERRIDE_THRESHOLD);
+        if (overrideThreshold === null) {
+            console.error("[submit-tool] SIMILARITY_OVERRIDE_THRESHOLD must be a number between 0 and 1");
+            return NextResponse.json({ error: "Similarity threshold is misconfigured. Contact an administrator.", step: "configuration" }, { status: 500 });
+        }
 
         // Parse request body
         const body = (await request.json()) as SubmitToolRequest;
@@ -269,6 +282,80 @@ export async function POST(request: NextRequest) {
             );
         }
 
+        // Extract packageInfo for cleaner access (validated to exist at this point)
+        const packageInfo: ToolPackageJson = validationResult.packageInfo as ToolPackageJson;
+        if (!packageInfo) {
+            return NextResponse.json(
+                {
+                    error: "Unexpected validation error",
+                    step: "validation",
+                },
+                { status: 500 },
+            );
+        }
+
+        const { data: existingCategories, error: categoriesLookupError } = await supabase.from("categories").select("id, name").in("id", categoryIds);
+        if (categoriesLookupError || !existingCategories) {
+            return NextResponse.json({ error: "Failed to validate categories. Please resubmit.", step: "category_validation" }, { status: 500 });
+        }
+        const validCategoryIds = new Set(existingCategories.map((c) => c.id));
+        const invalidCount = categoryIds.filter((id) => !validCategoryIds.has(id)).length;
+        if (invalidCount > 0) {
+            return NextResponse.json(
+                {
+                    error: `${invalidCount} selected ${invalidCount === 1 ? "category is" : "categories are"} invalid. Please resubmit with valid categories.`,
+                    step: "category_validation",
+                },
+                { status: 400 },
+            );
+        }
+
+        const similarityDocument = {
+            packageName: cleanPackageName,
+            name: packageInfo.displayName || "",
+            description: packageInfo.description || "",
+            categories: existingCategories.map((category) => category.name),
+        };
+        const similarityCheck = await checkToolSimilarity(similarityDocument, createSimilarityServices(supabase), overrideThreshold);
+        const documentHash = createHash("sha256").update(JSON.stringify([cleanPackageName, buildSimilarityText(similarityDocument)])).digest("hex");
+        const { data: previousMatch, error: previousMatchError } = await supabase.from("tool_similarity_overrides")
+            .select("matches").eq("submitted_by", user.id).eq("document_hash", documentHash).maybeSingle();
+        if (previousMatchError || (previousMatch && (!Array.isArray(previousMatch.matches) || !previousMatch.matches.every(isSimilarityMatch)))) {
+            console.error("[submit-tool] Failed to load retained similarity matches", previousMatchError);
+            return NextResponse.json({ error: "Failed to verify previous similarity results. Please retry.", step: "database" }, { status: 500 });
+        }
+        const retainedMatches = previousMatch?.matches ?? [];
+        const bestMatches = new Map(similarityCheck.matches.map((match) => [match.id, match]));
+        for (const match of retainedMatches) {
+            const current = bestMatches.get(match.id);
+            if (!current || match.probability > current.probability) bestMatches.set(match.id, match);
+        }
+        similarityCheck.matches = [...bestMatches.values()]
+            .sort((a, b) => b.probability - a.probability || a.id.localeCompare(b.id))
+            .slice(0, SIMILARITY_CANDIDATE_LIMIT);
+        similarityCheck.requiresOverride = similarityCheck.matches.some((match) => match.probability >= overrideThreshold);
+        if (similarityCheck.requiresOverride) {
+            const { error } = await supabase.from("tool_similarity_overrides").upsert({
+                submitted_by: user.id,
+                document_hash: documentHash,
+                matches: similarityCheck.matches.filter((match) => match.probability >= overrideThreshold),
+                updated_at: new Date().toISOString(),
+            }, { onConflict: "submitted_by,document_hash" });
+            if (error) {
+                console.error("[submit-tool] Failed to retain similarity matches", error);
+                return NextResponse.json({ error: "Failed to retain similarity results. Please retry.", step: "database" }, { status: 500 });
+            }
+        }
+        const decision = evaluateSimilaritySubmission(similarityCheck, body.similarityOverride, body.similarityOverrideReason);
+        if (!decision.allowed) {
+            return NextResponse.json({
+                error: decision.error,
+                step: "similarity_check",
+                matches: similarityCheck.matches,
+                manualReviewRequired: similarityCheck.status === "incomplete",
+            }, { status: 409 });
+        }
+
         if (!intakeId) {
             const { error: profileError } = await supabase.from("user_profiles").upsert(
                 {
@@ -280,23 +367,10 @@ export async function POST(request: NextRequest) {
                 },
                 { onConflict: "id" },
             );
-
             if (profileError) {
                 console.error("Error updating developer profile:", profileError);
                 return NextResponse.json({ error: "Failed to update developer profile", step: "profile_update" }, { status: 500 });
             }
-        }
-
-        // Extract packageInfo for cleaner access (validated to exist at this point)
-        const packageInfo: ToolPackageJson = validationResult.packageInfo as ToolPackageJson;
-        if (!packageInfo) {
-            return NextResponse.json(
-                {
-                    error: "Unexpected validation error",
-                    step: "validation",
-                },
-                { status: 500 },
-            );
         }
 
         const intakeValues = {
@@ -315,24 +389,9 @@ export async function POST(request: NextRequest) {
             features: packageInfo.features || null,
             min_api: minAPI,
             mcp_enabled: mcpEnabled,
+            similarity_check: similarityCheck,
+            similarity_override_reason: decision.override?.reason || null,
         };
-
-        // Validate categories before changing the intake or its relationships.
-        const { data: existingCategories, error: categoriesLookupError } = await supabase.from("categories").select("id").in("id", categoryIds);
-        if (categoriesLookupError || !existingCategories) {
-            return NextResponse.json({ error: "Failed to validate categories. Please resubmit.", step: "category_validation" }, { status: 500 });
-        }
-        const validCategoryIds = new Set(existingCategories.map((c) => c.id));
-        const invalidCount = categoryIds.filter((id) => !validCategoryIds.has(id)).length;
-        if (invalidCount > 0) {
-            return NextResponse.json(
-                {
-                    error: `${invalidCount} selected ${invalidCount === 1 ? "category is" : "categories are"} invalid. Please resubmit with valid categories.`,
-                    step: "category_validation",
-                },
-                { status: 400 },
-            );
-        }
 
         // Resubmissions replace metadata and relationships in one database transaction.
         const intakeQuery = existingIntake
@@ -447,6 +506,10 @@ export async function POST(request: NextRequest) {
                 description: packageInfo.description!,
                 submissionDate: new Date().toISOString(),
                 submittedBy: user.email || user.id,
+                similarityStatus: [
+                    decision.manualReviewRequired ? "Similarity check incomplete — manual review required" : "",
+                    decision.override ? "Similarity override submitted" : "",
+                ].filter(Boolean).join("; ") || undefined,
             },
         });
 
@@ -461,6 +524,8 @@ export async function POST(request: NextRequest) {
             ),
             submittedBy: await getDiscordActor(supabase, user.id, user),
             reviewUrl: `${getSiteUrl()}/admin/tool-intakes`,
+            similarityStatus: decision.manualReviewRequired ? "incomplete" : "completed",
+            similarityOverrideUsed: Boolean(decision.override),
         }));
 
         return NextResponse.json({
@@ -473,6 +538,8 @@ export async function POST(request: NextRequest) {
                 displayName: packageInfo.displayName,
                 status: "pending_review",
                 warnings: validationResult.warnings,
+                similarityManualReviewRequired: decision.manualReviewRequired,
+                similarityMatches: similarityCheck.matches,
             },
         });
     } catch (error) {

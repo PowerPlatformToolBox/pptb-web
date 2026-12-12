@@ -7,9 +7,11 @@ import { useEffect, useState } from "react";
 
 import { Container } from "@/components/Container";
 import { PackageIconPreview } from "@/components/PackageIconPreview";
+import { SimilarityMatches, SimilarityOverride } from "@/components/SimilarityOverride";
 import { FadeIn, SlideIn } from "@/components/animations";
 import { canVoteForIdea, type Idea } from "@/lib/ideas";
 import { useSupabase } from "@/lib/useSupabase";
+import { isValidSimilarityOverride, type SimilarityMatch } from "@/lib/tool-similarity";
 
 interface Category {
     id: number;
@@ -26,6 +28,7 @@ interface ToolIdea {
 interface ValidationError {
     error: string;
     step?: string;
+    matches?: SimilarityMatch[];
     details?: {
         errors?: string[];
         warnings?: string[];
@@ -42,6 +45,8 @@ interface SubmitSuccessResponse {
         displayName: string;
         status: string;
         warnings: string[];
+        similarityManualReviewRequired: boolean;
+        similarityMatches: SimilarityMatch[];
     };
 }
 
@@ -61,6 +66,12 @@ export default function SubmitToolPage() {
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState<ValidationError | null>(null);
     const [success, setSuccess] = useState<SubmitSuccessResponse["data"] | null>(null);
+    const [similarityMatches, setSimilarityMatches] = useState<SimilarityMatch[] | null>(null);
+    const [similarityOverride, setSimilarityOverride] = useState(false);
+    const [similarityOverrideReason, setSimilarityOverrideReason] = useState("");
+    const [duplicatePackageNames, setDuplicatePackageNames] = useState<Set<string>>(() => new Set());
+    const duplicatePackage = duplicatePackageNames.has(packageName.trim().toLowerCase());
+    const overrideRequired = similarityMatches !== null && !isValidSimilarityOverride(similarityOverride, similarityOverrideReason);
     const selectedIdea = toolIdeas.find((idea) => idea.id === selectedIdeaId);
     const filteredIdeas = toolIdeas.filter((idea) => `${idea.title} ${idea.description}`.toLowerCase().includes(ideaQuery.trim().toLowerCase()));
     const topIdeas = [...toolIdeas].sort((first, second) => second.upvotes - first.upvotes).slice(0, 3);
@@ -134,6 +145,9 @@ export default function SubmitToolPage() {
     }, [supabase]);
 
     const handleCategoryToggle = (categoryId: number) => {
+        setSimilarityMatches(null);
+        setSimilarityOverride(false);
+        setSimilarityOverrideReason("");
         setSelectedCategories((prev) => {
             if (prev.includes(categoryId)) {
                 // Remove if already selected
@@ -149,6 +163,8 @@ export default function SubmitToolPage() {
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
+
+        if (loading || duplicatePackage || overrideRequired) return;
 
         if (!packageName.trim()) {
             setError({ error: "Please enter a package name" });
@@ -196,12 +212,16 @@ export default function SubmitToolPage() {
                     toolIdeaId: selectedIdeaId || null,
                     linkedinProfileUrl: linkedinProfileUrl.trim(),
                     discordHandle: discordHandle.trim(),
+                    similarityOverride,
+                    similarityOverrideReason,
                 }),
             });
 
             const data = await response.json();
 
             if (!response.ok) {
+                if (data.step === "similarity_check" && Array.isArray(data.matches)) setSimilarityMatches(data.matches);
+                if (data.step === "duplicate_check") setDuplicatePackageNames((current) => new Set(current).add(packageName.trim().toLowerCase()));
                 setError(data as ValidationError);
                 return;
             }
@@ -210,6 +230,9 @@ export default function SubmitToolPage() {
             setPackageName("");
             setSelectedCategories([]);
             setSelectedIdeaId("");
+            setSimilarityMatches(null);
+            setSimilarityOverride(false);
+            setSimilarityOverrideReason("");
         } catch (err) {
             console.error("Error submitting tool:", err);
             setError({
@@ -282,12 +305,23 @@ export default function SubmitToolPage() {
                                         id="packageName"
                                         type="text"
                                         value={packageName}
-                                        onChange={(e) => setPackageName(e.target.value)}
+                                        onChange={(e) => {
+                                            setPackageName(e.target.value);
+                                            if (!duplicatePackageNames.has(e.target.value.trim().toLowerCase())) {
+                                                setError((current) => current?.step === "duplicate_check" ? null : current);
+                                            }
+                                            setSimilarityMatches(null);
+                                            setSimilarityOverride(false);
+                                            setSimilarityOverrideReason("");
+                                        }}
                                         placeholder="e.g., pptb-my-tool or @myorg/pptb-tool"
                                         disabled={loading}
+                                        aria-invalid={duplicatePackage || undefined}
+                                        aria-describedby={duplicatePackage ? "duplicate-package-error" : undefined}
                                         className="w-full rounded-lg border border-slate-300 px-4 py-3 text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none focus:ring-1 focus:ring-blue-600 disabled:bg-slate-50 disabled:cursor-not-allowed"
                                     />
                                     <p className="mt-2 text-xs text-slate-500">Enter the exact npm package name as published on npmjs.com</p>
+                                    {duplicatePackage && <p id="duplicate-package-error" className="mt-2 text-sm text-red-600">This package was already submitted. Enter a different package to continue.</p>}
                                 </div>
 
                                 <PackageIconPreview packageName={packageName} />
@@ -430,10 +464,14 @@ export default function SubmitToolPage() {
                                     )}
                                 </div>
 
+                                <p className="mb-3 text-xs text-slate-600">Tool names, descriptions, and categories are sent to Microsoft Foundry to check for similar published tools.</p>
+                                {similarityMatches && (
+                                    <SimilarityOverride matches={similarityMatches} checked={similarityOverride} reason={similarityOverrideReason} onCheckedChange={setSimilarityOverride} onReasonChange={setSimilarityOverrideReason} />
+                                )}
                                 <div className="flex gap-4">
                                     <button
                                         type="submit"
-                                        disabled={loading || loadingProfile || !packageName.trim() || !linkedinProfileUrl.trim() || selectedCategories.length === 0 || loadingCategories}
+                                        disabled={loading || loadingProfile || !packageName.trim() || !linkedinProfileUrl.trim() || selectedCategories.length === 0 || loadingCategories || duplicatePackage || overrideRequired}
                                         className="flex-1 btn-primary disabled:opacity-50 disabled:cursor-not-allowed"
                                     >
                                         {loading ? (
@@ -467,6 +505,13 @@ export default function SubmitToolPage() {
                                             <p className="text-sm text-green-800 mt-1">
                                                 Your tool <strong>{success.displayName}</strong> (v{success.version}) has been submitted for review.
                                             </p>
+                                            {success.similarityManualReviewRequired && <p className="mt-2 text-sm text-amber-800">The similarity check was incomplete. A reviewer will check for similar tools manually.</p>}
+                                            {success.similarityMatches.length > 0 && (
+                                                <div className="mt-3 text-sm text-slate-800">
+                                                    <strong>Similar published tools:</strong>
+                                                    <SimilarityMatches matches={success.similarityMatches} />
+                                                </div>
+                                            )}
                                             <div className="mt-4">
                                                 <PackageIconPreview packageName={success.packageName} version={success.version} />
                                             </div>

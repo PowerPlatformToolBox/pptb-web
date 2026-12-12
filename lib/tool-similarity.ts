@@ -1,6 +1,8 @@
 export const SIMILARITY_OVERRIDE_THRESHOLD = 0.9;
 export const SIMILARITY_POLICY_VERSION = "1";
 export const SIMILARITY_CANDIDATE_LIMIT = 5;
+export const SIMILARITY_OVERRIDE_MIN_LENGTH = 50;
+export const SIMILARITY_OVERRIDE_MAX_LENGTH = 2000;
 
 export interface SimilarityDocument {
     packageName: string;
@@ -30,6 +32,7 @@ export interface SimilarityCheck {
     status: "completed" | "incomplete";
     checkedAt: string;
     policyVersion: string;
+    overrideThreshold: number;
     matches: SimilarityMatch[];
     failures: SimilarityFailure[];
     requiresOverride: boolean;
@@ -60,6 +63,14 @@ export function isSimilarityProbability(value: unknown): value is number {
     return typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 1;
 }
 
+export function parseSimilarityOverrideThreshold(value: string | undefined): number | null {
+    if (value === undefined) return SIMILARITY_OVERRIDE_THRESHOLD;
+    const text = value.trim();
+    if (!/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(text)) return null;
+    const threshold = Number(text);
+    return isSimilarityProbability(threshold) ? threshold : null;
+}
+
 export function isSimilarityCandidate(value: unknown): value is SimilarityCandidate {
     if (typeof value !== "object" || value === null) return false;
     return (
@@ -71,13 +82,17 @@ export function isSimilarityCandidate(value: unknown): value is SimilarityCandid
     );
 }
 
+export function isSimilarityMatch(value: unknown): value is SimilarityMatch {
+    return isSimilarityCandidate(value) && "probability" in value && isSimilarityProbability(value.probability);
+}
+
 function failure(stage: SimilarityFailureStage, error: unknown, candidateId?: string): SimilarityFailure {
     const code = error instanceof SimilarityServiceError ? error.code : "unavailable";
     console.error("[tool-similarity] Check failed", { stage, code, candidateId });
     return { stage, code, ...(candidateId ? { candidateId } : {}) };
 }
 
-export async function checkToolSimilarity(document: SimilarityDocument, services: SimilarityServices): Promise<SimilarityCheck> {
+export async function checkToolSimilarity(document: SimilarityDocument, services: SimilarityServices, overrideThreshold: number): Promise<SimilarityCheck> {
     const matches: SimilarityMatch[] = [];
     const failures: SimilarityFailure[] = [];
     let candidates: SimilarityCandidate[] = [];
@@ -112,9 +127,10 @@ export async function checkToolSimilarity(document: SimilarityDocument, services
         status: failures.length > 0 ? "incomplete" : "completed",
         checkedAt: new Date().toISOString(),
         policyVersion: SIMILARITY_POLICY_VERSION,
+        overrideThreshold,
         matches,
         failures,
-        requiresOverride: matches.some((match) => match.probability >= SIMILARITY_OVERRIDE_THRESHOLD),
+        requiresOverride: matches.some((match) => match.probability >= overrideThreshold),
     };
 }
 
@@ -122,12 +138,17 @@ export type SimilaritySubmissionDecision =
     | { allowed: true; manualReviewRequired: boolean; override: { reason: string } | null }
     | { allowed: false; error: string };
 
+export function isValidSimilarityOverride(override: unknown, reason: unknown): boolean {
+    return override === true && typeof reason === "string" &&
+        reason.trim().length >= SIMILARITY_OVERRIDE_MIN_LENGTH && reason.trim().length <= SIMILARITY_OVERRIDE_MAX_LENGTH;
+}
+
 export function evaluateSimilaritySubmission(check: SimilarityCheck, override: unknown, reason: unknown): SimilaritySubmissionDecision {
     if (!check.requiresOverride) {
         return { allowed: true, manualReviewRequired: check.status === "incomplete", override: null };
     }
     if (override !== true) return { allowed: false, error: "Similar tools were found. An explicit override and explanation are required." };
-    if (typeof reason !== "string" || reason.trim().length < 50 || reason.trim().length > 2000) {
+    if (typeof reason !== "string" || !isValidSimilarityOverride(override, reason)) {
         return { allowed: false, error: "Override explanation must be between 50 and 2000 characters." };
     }
     return { allowed: true, manualReviewRequired: check.status === "incomplete", override: { reason: reason.trim() } };

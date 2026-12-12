@@ -10,6 +10,11 @@ const source = await readFile(new URL("../app/api/submit-tool/route.ts", import.
 const compiled = ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 }).outputText;
+const similaritySource = await readFile(new URL("../lib/tool-similarity.ts", import.meta.url), "utf8");
+const similarityExports = {};
+vm.runInNewContext(ts.transpileModule(similaritySource, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+}).outputText, { exports: similarityExports, console });
 
 async function submit({
     status = "needs_changes",
@@ -19,6 +24,12 @@ async function submit({
     failure,
     validPackage = true,
     contributors = [{ name: "New contributor", url: "https://example.test" }],
+    similarityCheck = { status: "completed", matches: [], failures: [], requiresOverride: false },
+    similarityOverride = false,
+    similarityOverrideReason = "",
+    retained = {},
+    description = "Updated description",
+    threshold,
 } = {}) {
     const original = status
         ? {
@@ -54,7 +65,7 @@ async function submit({
         name: "test-tool",
         version: "2.0.0",
         displayName: "Updated Tool",
-        description: "Updated description",
+        description,
         license: "MIT",
         contributors,
         configurations: { repository: "https://example.test/repo" },
@@ -108,11 +119,14 @@ async function submit({
                         if (operation === "delete") contributorLinks = [];
                         if (operation === "insert") contributorLinks.push(...(Array.isArray(values) ? values : [values]));
                     } else if (table === "categories") {
-                        result.data = failure === "invalid_category" ? [] : [{ id: 1 }, { id: 2 }];
+                        result.data = failure === "invalid_category" ? [] : [{ id: 1, name: "Data" }, { id: 2, name: "Documentation" }];
                     } else if (table === "contributors") {
                         result.data = failure === "contributors:insert" ? null : { id: "new-contributor" };
                     } else if (table === "tool_ideas") {
                         result.data = failure === "pptb_idea" ? null : { id: "idea-id" };
+                    } else if (table === "tool_similarity_overrides") {
+                        if (operation === "select") result.data = retained[filters.find(([column]) => column === "document_hash")?.[1]] || null;
+                        if (operation === "upsert") retained[values.document_hash] = { matches: values.matches };
                     }
                     return Promise.resolve(result).then(resolve, reject);
                 },
@@ -136,6 +150,17 @@ async function submit({
         exports,
         require(name) {
             if (name === "@/lib/resend") return { sendEmail: async (email) => emails.push(email) };
+            if (name === "@/lib/similarity-index") return { createSimilarityServices: () => ({}) };
+            if (name === "@/lib/tool-similarity") return {
+                checkToolSimilarity: async (_document, _services, overrideThreshold) => ({ ...similarityCheck, matches: [...similarityCheck.matches], overrideThreshold }),
+                buildSimilarityText: (document) => JSON.stringify([document.name, document.description, document.categories]),
+                isSimilarityMatch: (match) => typeof match?.id === "string" && typeof match?.probability === "number",
+                parseSimilarityOverrideThreshold: similarityExports.parseSimilarityOverrideThreshold,
+                SIMILARITY_CANDIDATE_LIMIT: 5,
+                evaluateSimilaritySubmission: (check, override, reason) => check.requiresOverride && (!override || reason.trim().length < 50)
+                    ? { allowed: false, error: "Override required" }
+                    : { allowed: true, manualReviewRequired: check.status === "incomplete", override: check.requiresOverride ? { reason: reason.trim() } : null },
+            };
             if (name === "@/lib/tool-validation") return { fetchNpmPackageInfo: async () => ({ success: true, data: packageInfo }) };
             if (name === "@/lib/version-extraction")
                 return { extractVersionInfo: async () => ({ success: true, data: { minAPI: "1.2.3", mcpEnabled: true, warnings: ["Config warning"] } }) };
@@ -156,18 +181,104 @@ async function submit({
             if (name === "next/server") return { NextResponse: { json: (body, options) => Response.json(body, options) } };
             return require(name);
         },
-        process: { env: { SUPABASE_URL: "https://example.test", SUPABASE_SERVICE_ROLE_KEY: "test" } },
+        process: { env: { SUPABASE_URL: "https://example.test", SUPABASE_SERVICE_ROLE_KEY: "test", SIMILARITY_OVERRIDE_THRESHOLD: threshold } },
         console: { error() {}, warn() {}, log() {} },
     });
     const response = await exports.POST({
         headers: new Headers({ authorization: "Bearer " + "test-user-token" }),
         json: async () =>
             inline
-                ? { intakeId: "intake-id" }
-                : { packageName: " Test-Tool ", categoryIds: [2], linkedinProfileUrl: "https://linkedin.com/in/developer", toolIdeaId: "idea-id" },
+                ? { intakeId: "intake-id", similarityOverride, similarityOverrideReason }
+                : { packageName: " Test-Tool ", categoryIds: [2], linkedinProfileUrl: "https://linkedin.com/in/developer", toolIdeaId: "idea-id", similarityOverride, similarityOverrideReason },
     });
     return { status: response.status, body: await response.json(), calls, intake, original, categories, contributorLinks, emails, discordEvents };
 }
+
+test("high similarity blocks submission until an explicit explanation is supplied", async () => {
+    const similarityCheck = { status: "completed", matches: [{ id: "match", probability: 0.9 }], failures: [], requiresOverride: true };
+    const blocked = await submit({ status: null, similarityCheck });
+    assert.equal(blocked.status, 409);
+    assert.equal(blocked.body.step, "similarity_check");
+    assert.equal(blocked.body.matches[0].id, "match");
+    assert.ok(!blocked.calls.some(({ table, method }) => table === "tool_intakes" && method === "insert"));
+    const allowed = await submit({ status: null, similarityCheck, similarityOverride: true, similarityOverrideReason: "This tool supports a different workflow and distinct capabilities." });
+    assert.equal(allowed.status, 200);
+    assert.equal(allowed.intake.similarity_check.matches[0].probability, 0.9);
+    assert.equal(allowed.body.data.similarityMatches[0].id, "match");
+    assert.equal(allowed.intake.similarity_override_reason, "This tool supports a different workflow and distinct capabilities.");
+});
+
+test("incomplete checks are persisted and flagged for submitters and reviewers", async () => {
+    const similarityCheck = { status: "incomplete", matches: [], failures: [{ stage: "decision", code: "timeout" }], requiresOverride: false };
+    const result = await submit({ inline: true, similarityCheck });
+    assert.equal(result.status, 200);
+    assert.equal(result.body.data.similarityManualReviewRequired, true);
+    assert.equal(result.intake.similarity_check.failures[0].stage, "decision");
+    assert.match(result.emails[0].data.similarityStatus, /manual review/i);
+    assert.equal((await result.discordEvents[0].build()).similarityStatus, "incomplete");
+    const transaction = result.calls.find(({ table }) => table === "resubmit_tool_intake");
+    assert.equal(transaction.args[0].p_values.similarity_check.status, "incomplete");
+});
+
+test("a high match with a failed comparison still requires and records the override", async () => {
+    const similarityCheck = {
+        status: "incomplete", matches: [{ id: "match", probability: 0.95 }],
+        failures: [{ stage: "decision", code: "timeout" }], requiresOverride: true,
+    };
+    const blocked = await submit({ inline: true, similarityCheck });
+    assert.equal(blocked.status, 409);
+    assert.equal(blocked.body.manualReviewRequired, true);
+    const allowed = await submit({ inline: true, similarityCheck, similarityOverride: true, similarityOverrideReason: "This tool supports a different workflow and distinct capabilities." });
+    assert.equal(allowed.status, 200);
+    assert.equal(allowed.body.data.similarityManualReviewRequired, true);
+    assert.match(allowed.emails[0].data.similarityStatus, /manual review/i);
+    assert.match(allowed.emails[0].data.similarityStatus, /override/i);
+    const discord = await allowed.discordEvents[0].build();
+    assert.equal(discord.similarityStatus, "incomplete");
+    assert.equal(discord.similarityOverrideUsed, true);
+});
+
+test("a previously detected high match survives a failed retry for the same document", async () => {
+    const retained = {};
+    const high = { status: "completed", matches: [{ id: "match", probability: 0.95 }], failures: [], requiresOverride: true };
+    const failed = { status: "incomplete", matches: [], failures: [{ stage: "retrieval", code: "timeout" }], requiresOverride: false };
+    assert.equal((await submit({ status: null, retained, similarityCheck: high })).status, 409);
+    const blocked = await submit({ status: null, retained, similarityCheck: failed });
+    assert.equal(blocked.status, 409);
+    assert.equal(blocked.body.matches[0].probability, 0.95);
+    assert.equal(blocked.body.manualReviewRequired, true);
+    const allowed = await submit({ status: null, retained, similarityCheck: failed, similarityOverride: true, similarityOverrideReason: "This tool supports a different workflow and distinct capabilities." });
+    assert.equal(allowed.status, 200);
+    assert.equal(allowed.intake.similarity_check.matches[0].probability, 0.95);
+    assert.equal(allowed.body.data.similarityManualReviewRequired, true);
+    const changed = await submit({ status: null, retained, similarityCheck: failed, description: "Different description" });
+    assert.equal(changed.status, 200);
+});
+
+test("a database failure retaining or reading high matches cannot bypass enforcement", async () => {
+    const high = { status: "completed", matches: [{ id: "match", probability: 0.95 }], failures: [], requiresOverride: true };
+    assert.equal((await submit({ status: null, similarityCheck: high, failure: "tool_similarity_overrides:upsert" })).status, 500);
+    assert.equal((await submit({ status: null, failure: "tool_similarity_overrides:select" })).status, 500);
+});
+
+test("the configured threshold applies to new and retained results", async () => {
+    const retained = {};
+    const match = { status: "completed", matches: [{ id: "match", probability: 0.85 }], failures: [], requiresOverride: false };
+    const failed = { status: "incomplete", matches: [], failures: [{ stage: "retrieval", code: "timeout" }], requiresOverride: false };
+    assert.equal((await submit({ status: null, retained, similarityCheck: match, threshold: "0.8" })).status, 409);
+    assert.equal((await submit({ status: null, retained, similarityCheck: failed, threshold: "0.8" })).status, 409);
+    const raised = await submit({ status: null, retained, similarityCheck: failed, threshold: "0.9" });
+    assert.equal(raised.status, 200);
+    assert.equal(raised.intake.similarity_check.overrideThreshold, 0.9);
+    assert.equal(raised.body.data.similarityManualReviewRequired, true);
+});
+
+test("invalid threshold configuration stops submissions explicitly", async () => {
+    const result = await submit({ status: null, threshold: "90" });
+    assert.equal(result.status, 500);
+    assert.equal(result.body.step, "configuration");
+    assert.ok(!result.calls.some(({ table, method }) => table === "tool_intakes" && method === "insert"));
+});
 
 test("resubmission refreshes the existing intake and replaces categories and contributors", async () => {
     const result = await submit();
