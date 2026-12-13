@@ -128,10 +128,11 @@ function CriteriaList({ criteria, showLabelWhenNoComment }: { criteria: Criterio
     );
 }
 
-export function ToolSubmissionAdminEmail({ toolName, description, submissionDate, submittedBy }: { toolName: string; description: string; submissionDate: string; submittedBy: string }) {
+export function ToolSubmissionAdminEmail({ toolName, description, submissionDate, submittedBy, similarityStatus }: { toolName: string; description: string; submissionDate: string; submittedBy: string; similarityStatus?: string }) {
     return (
         <EmailLayout preview={`New tool intake: ${toolName}`} eyebrow="Admin notification" title="New tool submitted">
             <Text style={styles.text}>A new tool intake is ready for review.</Text>
+            {similarityStatus && <Text style={styles.text}><strong>{similarityStatus}</strong></Text>}
             <Section style={styles.detail}>
                 <Detail label="Tool">{toolName}</Detail>
                 <Detail label="Submitted">{submissionDate}</Detail>

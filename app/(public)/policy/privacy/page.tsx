@@ -36,6 +36,9 @@ export default function PrivacyPolicy() {
                 We do not sell your personal information. We may share data with trusted service providers such as Supabase, analytics providers, and error-reporting services only as needed to operate
                 the platform and support the desktop app experience.
             </p>
+            <p className="mb-4 text-gray-700">
+                To identify potentially similar tools, we send submitted and published tool names, descriptions, and categories, as well as descriptions entered into the tool idea search, to Microsoft Foundry for automated comparison. The website does not save idea search descriptions.
+            </p>
             <h2 className="text-xl font-semibold mt-8 mb-2">Your Rights</h2>
             <ul className="list-disc ml-6 text-gray-700 mb-4">
                 <li>You can request deletion of your account, submissions, ratings, and related data at any time.</li>

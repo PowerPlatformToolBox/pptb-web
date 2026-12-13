@@ -23,6 +23,7 @@ interface ToolSubmissionAdminPayload {
     description: string;
     submissionDate: string;
     submittedBy: string;
+    similarityStatus?: string;
 }
 
 interface ToolUpdateAdminPayload {

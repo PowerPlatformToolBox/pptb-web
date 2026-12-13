@@ -7,7 +7,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 
 import { Container } from "@/components/Container";
 import { IdeaBadges, IdeaLinks } from "@/components/IdeaDetails";
+import { SimilarityOverride } from "@/components/SimilarityOverride";
 import type { Idea } from "@/lib/ideas";
+import { isValidSimilarityOverride, type SimilarityMatch } from "@/lib/tool-similarity";
 import { FadeIn, SlideIn } from "@/components/animations";
 import { TOOL_STATUSES } from "@/lib/constants/tool-statuses";
 
@@ -97,6 +99,7 @@ export default function DashboardPage() {
     const [authToken, setAuthToken] = useState<string>("");
     const [toolUpdateStates, setToolUpdateStates] = useState<Record<string, ToolUpdateState>>({});
     const [resubmitStates, setResubmitStates] = useState<Record<string, ToolUpdateState>>({});
+    const [similarityReview, setSimilarityReview] = useState<{ toolId: string; matches: SimilarityMatch[]; checked: boolean; reason: string } | null>(null);
     const [verificationRequestStates, setVerificationRequestStates] = useState<Record<string, VerificationRequestState>>({});
     const [openMoreMenuForToolId, setOpenMoreMenuForToolId] = useState<string | null>(null);
     const moreMenuAnchorRef = useRef<DOMRect | null>(null);
@@ -275,19 +278,22 @@ export default function DashboardPage() {
         }
     };
 
-    const handleResubmit = async (tool: Tool) => {
+    const handleResubmit = async (tool: Tool, override?: { checked: boolean; reason: string }) => {
         if (!user || !authToken) return;
-        if (!confirm("Resubmit this tool with the latest npm package for review?")) return;
+        if (!override && !confirm("Resubmit this tool with the latest npm package for review?")) return;
 
         setResubmitStates((current) => ({ ...current, [tool.id]: { status: "updating", message: "Resubmitting..." } }));
         try {
             const response = await fetch("/api/submit-tool", {
                 method: "POST",
                 headers: { Authorization: "Bearer " + authToken, "Content-Type": "application/json" },
-                body: JSON.stringify({ intakeId: tool.id }),
+                body: JSON.stringify({ intakeId: tool.id, similarityOverride: override?.checked, similarityOverrideReason: override?.reason }),
             });
             const result = await response.json();
             if (!response.ok) {
+                if (result.step === "similarity_check" && Array.isArray(result.matches)) {
+                    setSimilarityReview((current) => ({ toolId: tool.id, matches: result.matches, checked: current?.toolId === tool.id && current.checked, reason: current?.toolId === tool.id ? current.reason : "" }));
+                }
                 if (result.details?.errors) {
                     setValidationModal({ packageName: tool.packagename || tool.name, errors: result.details.errors, warnings: result.details.warnings || [] });
                 }
@@ -296,7 +302,8 @@ export default function DashboardPage() {
             setTools((current) =>
                 current.map((item) => (item.id === tool.id ? { ...item, status: result.data.status, version: result.data.version, name: result.data.displayName, reviewer_notes: null } : item)),
             );
-            setResubmitStates((current) => ({ ...current, [tool.id]: { status: "success", message: "Resubmitted for review" } }));
+            setSimilarityReview(null);
+            setResubmitStates((current) => ({ ...current, [tool.id]: { status: "success", message: result.data.similarityManualReviewRequired ? "Resubmitted; similarity check incomplete and requires manual review." : "Resubmitted for review" } }));
         } catch (error) {
             setResubmitStates((current) => ({
                 ...current,
@@ -843,7 +850,7 @@ export default function DashboardPage() {
                                                                             {tool.status === "needs_changes" ? (
                                                                                 <button
                                                                                     onClick={() => handleResubmit(tool)}
-                                                                                    disabled={resubmitStates[tool.id]?.status === "updating"}
+                                                                                    disabled={resubmitStates[tool.id]?.status === "updating" || similarityReview?.toolId === tool.id}
                                                                                     className="text-blue-600 hover:text-purple-600 font-medium disabled:cursor-not-allowed disabled:text-slate-400"
                                                                                 >
                                                                                     {resubmitStates[tool.id]?.status === "updating" ? "Resubmitting..." : "Resubmit"}
@@ -858,6 +865,20 @@ export default function DashboardPage() {
                                                                                 >
                                                                                     {resubmitStates[tool.id].message}
                                                                                 </p>
+                                                                            )}
+                                                                            {similarityReview?.toolId === tool.id && (
+                                                                                <div className="whitespace-normal min-w-72">
+                                                                                    <SimilarityOverride
+                                                                                        matches={similarityReview.matches}
+                                                                                        checked={similarityReview.checked}
+                                                                                        reason={similarityReview.reason}
+                                                                                        onCheckedChange={(checked) => setSimilarityReview((current) => current && { ...current, checked })}
+                                                                                        onReasonChange={(reason) => setSimilarityReview((current) => current && { ...current, reason })}
+                                                                                    />
+                                                                                    <button type="button" className="text-blue-700 underline disabled:cursor-not-allowed disabled:text-slate-400" disabled={resubmitStates[tool.id]?.status === "updating" || !isValidSimilarityOverride(similarityReview.checked, similarityReview.reason)} onClick={() => handleResubmit(tool, similarityReview)}>
+                                                                                        Submit override
+                                                                                    </button>
+                                                                                </div>
                                                                             )}
                                                                         </td>
                                                                     </tr>
