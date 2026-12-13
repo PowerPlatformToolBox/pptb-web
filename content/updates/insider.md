@@ -1,14 +1,13 @@
 ---
 title: "Insider"
-date: "2026-12-12"
+date: "2026-12-13"
 description: "Rolling release notes for Insider (dev) builds — all _-dev._ versions map here."
 heroImage: "/images/updates/Insider.png"
 ---
 
 ## Highlights
 
-- chore(deps): raise @azure/msal-node to ^7.2.4
-- chore(deps): combine Snyk upgrades (#801, #802)
+- N/A
 
 ## Fixes
 
@@ -16,15 +15,15 @@ heroImage: "/images/updates/Insider.png"
 
 ## Developer & Build
 
-- Version: 1.2.9-dev.20261212
+- Version: 1.2.9-dev.20261213
 - Branch: dev
-- Commits: 2 in the last 24 hours
-- Build Date: 48974636341
+- Commits: 3 in the last 24 hours
+- Build Date: 49097808604
 
 ## Notes
 
 - This is an automated Insider build for testing; it may contain bugs, instability, incomplete features, or breaking changes and is not recommended for production use.
-- This page currently reflects Insider build `v1.2.9-dev.20261212` (and newer).
+- This page currently reflects Insider build `v1.2.9-dev.20261213` (and newer).
 
 ## Getting an Insider build
 
