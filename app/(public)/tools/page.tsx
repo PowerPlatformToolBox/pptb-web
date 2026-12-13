@@ -227,9 +227,12 @@ export default function ToolsPage() {
                         <div>
                             <h1 className="text-3xl font-bold tracking-tight text-slate-900 sm:text-4xl">Power Platform tools</h1>
                         </div>
-                        <Link href="/ideas" className="shrink-0 text-right text-sm font-semibold text-blue-700 hover:text-blue-800 hover:underline">
-                            <span className="hidden sm:inline">Missing a tool? </span>Suggest one
-                        </Link>
+                        <div className="flex shrink-0 flex-col items-end gap-2 text-right text-sm font-semibold text-blue-700">
+                            <Link href="/tools/check-idea" className="hover:text-blue-800 hover:underline">Check your tool idea</Link>
+                            <Link href="/ideas" className="hover:text-blue-800 hover:underline">
+                                <span className="hidden sm:inline">Missing a tool? </span>Suggest one
+                            </Link>
+                        </div>
                     </header>
 
                     <section aria-label="Find a tool" className="mb-5">

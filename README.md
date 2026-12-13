@@ -51,6 +51,12 @@ The authenticated `/api/package-icon` endpoint reads regular files from the npm 
 
 Before deploying the combined Ideas board, follow the [Ideas rollout guide](docs/IDEAS_BOARD_ROLLOUT.md). Apply its database migration first; it preserves the legacy desktop RPC contracts and adds maintainer status management and GitHub issue linking.
 
+### Anonymous tool idea search
+
+The marketplace links to `/tools/check-idea`, where anyone can compare a description with active tools without signing in. The search sends the description to Microsoft Foundry and does not save it in the website database. It compares up to five nearest candidates and displays those with a model-estimated task similarity of at least 90%, allowing for differences in scope and features; this is not a guarantee of duplication or uniqueness. An incomplete similarity index or model failure is reported rather than shown as a successful empty search. The anonymous search allows up to 40 seconds per parallel model comparison.
+
+Deploy the `idea_search_quota` migration from the Supabase repository before enabling this feature. The service-role-only quota permits 100 searches across all users per one-hour window and fails closed if unavailable. This shared cap bounds model costs but can be exhausted by any user; use deployment-level bot protection for additional abuse mitigation. Configure the existing Supabase service role and Foundry similarity variables in `.env.example`, and keep the published-tool similarity index current using the existing administrator indexing endpoint.
+
 ### Running a Fork Without Supabase
 
 If you are testing from a fork and do not have Supabase credentials, you can still run the app locally:

@@ -37,7 +37,7 @@ export default function PrivacyPolicy() {
                 the platform and support the desktop app experience.
             </p>
             <p className="mb-4 text-gray-700">
-                To identify potentially similar tools, we send submitted and published tool names, descriptions, and categories to Microsoft Foundry for automated comparison.
+                To identify potentially similar tools, we send submitted and published tool names, descriptions, and categories, as well as descriptions entered into the tool idea search, to Microsoft Foundry for automated comparison. The website does not save idea search descriptions.
             </p>
             <h2 className="text-xl font-semibold mt-8 mb-2">Your Rights</h2>
             <ul className="list-disc ml-6 text-gray-700 mb-4">

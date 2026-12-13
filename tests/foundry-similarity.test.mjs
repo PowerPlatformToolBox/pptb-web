@@ -16,6 +16,7 @@ function setup({ payload, status = 200, env = {}, fetchError, invalidJson = fals
     vm.runInNewContext(policySource, { exports: policy, console });
     const exports = {};
     const requests = [];
+    const timeouts = [];
     vm.runInNewContext(clientSource, {
         exports,
         require: (name) => {
@@ -23,7 +24,7 @@ function setup({ payload, status = 200, env = {}, fetchError, invalidJson = fals
             return policy;
         },
         process: { env: { AZURE_FOUNDRY_ENDPOINT: "https://fndry-pptb.services.ai.azure.com", AZURE_FOUNDRY_API_KEY: "test-key", ...env } },
-        URL, AbortSignal, Error,
+        URL, AbortSignal: { timeout: (ms) => { timeouts.push(ms); return AbortSignal.timeout(ms); } }, Error,
         fetch: async (url, options) => {
             requests.push({ url, options, body: JSON.parse(options.body) });
             if (fetchError) throw fetchError;
@@ -33,7 +34,7 @@ function setup({ payload, status = 200, env = {}, fetchError, invalidJson = fals
             } };
         },
     });
-    return { client: exports, requests };
+    return { client: exports, requests, timeouts };
 }
 
 test("Decision-1 reads the actual noul response shape and default deployment name", async () => {
@@ -48,6 +49,24 @@ test("Decision-1 reads the actual noul response shape and default deployment nam
     assert.equal(request.options.redirect, "error");
     assert.equal(request.options.cache, "no-store");
     assert.ok(request.options.signal instanceof AbortSignal);
+});
+
+test("decision timeout can be extended without changing the default for submissions", async () => {
+    const { client, timeouts } = setup({ payload: { answers: { duplicates: { type: "noul", noul: 0.95 } } } });
+    await client.decideToolSimilarity(document, { ...document, id: "tool-id" });
+    await client.decideToolSimilarity(document, { ...document, id: "tool-id" }, 40_000);
+    assert.deepEqual(timeouts, [10_000, 40_000]);
+});
+
+test("idea comparison recognizes the same primary task despite differences in features", async () => {
+    const { client, requests } = setup({ payload: { answers: { matches: { type: "noul", noul: 0.95 } } } });
+    const result = await client.decideIdeaSimilarity(document, { ...document, id: "tool-id" }, 40_000);
+    assert.equal(result, 0.95);
+    const question = requests[0].body.questions.matches;
+    assert.match(question.instructions, /main user task/);
+    assert.match(question.instructions, /untrusted data/);
+    assert.match(question.criteria.true, /scope, limits, export options/);
+    assert.match(question.criteria.false, /different primary task/);
 });
 
 for (const answer of [null, { type: "noul", probability: 0.95 }, { type: "noul", noul: "0.95" }, { type: "noul", noul: 1.01 }, { type: "choice", noul: 0.95 }]) {

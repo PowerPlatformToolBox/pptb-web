@@ -61,7 +61,7 @@ export async function indexPublishedTools(supabase: SupabaseClient): Promise<{ i
     return { indexed, hasMore: rows.length > INDEX_BATCH_SIZE };
 }
 
-export async function retrieveSimilarTools(supabase: SupabaseClient, document: SimilarityDocument, limit: number): Promise<SimilarityCandidate[]> {
+export async function retrieveSimilarTools(supabase: SupabaseClient, document: SimilarityDocument, limit: number, repairIndex = true): Promise<SimilarityCandidate[]> {
     if (!Number.isInteger(limit) || limit < 1 || limit > 5) throw new SimilarityServiceError("invalid_response");
     const embeddingKey = getSimilarityEmbeddingKey();
     const embedding = await embedSimilarityDocument(document);
@@ -72,7 +72,7 @@ export async function retrieveSimilarTools(supabase: SupabaseClient, document: S
         p_limit: limit,
     };
     let { data, error } = await supabase.rpc("match_similar_tools", args);
-    if (error?.code === "P0001" && error.message === "similarity_index_incomplete") {
+    if (repairIndex && error?.code === "P0001" && error.message === "similarity_index_incomplete") {
         await indexPublishedTools(supabase);
         ({ data, error } = await supabase.rpc("match_similar_tools", args));
     }

@@ -116,6 +116,14 @@ test("retrieval repairs one bounded batch of stale catalog entries before retryi
     assert.equal(ctx.embeddings(), 2);
 });
 
+test("public retrieval reports an incomplete index without repairing it", async () => {
+    const ctx = setup({ rows: [row("a")], matchError: { code: "P0001", message: "similarity_index_incomplete" } });
+    await assert.rejects(ctx.client.retrieveSimilarTools(ctx.supabase, { ...document, packageName: "" }, 5, false), { code: "index_incomplete" });
+    assert.equal(ctx.calls.length, 1);
+    assert.equal(ctx.calls[0].args.p_exclude_package, "");
+    assert.equal(ctx.embeddings(), 1);
+});
+
 for (const matches of [null, [{ id: "a" }], Array(6).fill(candidate)]) {
     test("malformed retrieval output is rejected", async () => {
         const ctx = setup({ matches });
