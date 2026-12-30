@@ -15,7 +15,7 @@
     "dependencies": {
         "@headlessui/react": "^2.2.6",
         "@heroicons/react": "^2.2.0",
-        "@pptb/validate": "^1.0.6",
+        "@pptb/validate": "^1.0.8",
         "@react-email/components": "^1.0.12",
         "@react-email/render": "^2.2.0",
         "@supabase/supabase-js": "2.120.0",
@@ -32,7 +32,7 @@
         "react-markdown": "^10.1.0",
         "remark-gfm": "^4.0.1",
         "resend": "^6.33.0",
-        "tar": "^8.1.2"
+        "tar": "^8.1.5"
     },
     "devDependencies": {
         "@electric-sql/pglite": "^0.5.11",
